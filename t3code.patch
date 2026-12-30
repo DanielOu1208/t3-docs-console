@@ -1,0 +1,887 @@
+diff --git a/apps/web/index.html b/apps/web/index.html
+index 1a4a0e5f78..1cb096065c 100644
+--- a/apps/web/index.html
++++ b/apps/web/index.html
+@@ -728,6 +728,14 @@
+         white-space: nowrap;
+       }
+     </style>
++    <style>
++      /* The document is always light, whichever theme is saved. */
++      body,
++      #boot-shell {
++        background: #f9fbfd !important;
++        color: #1f1f1f !important;
++      }
++    </style>
+     <script>
+       // Desktop's preload injects branding before page scripts. Titling before the <title> below
+       // parses keeps Electron from reporting the web build's channel to the window first.
+diff --git a/apps/web/src/appInit.tsx b/apps/web/src/appInit.tsx
+index 7d073b30d9..3fade96de9 100644
+--- a/apps/web/src/appInit.tsx
++++ b/apps/web/src/appInit.tsx
+@@ -1,3 +1,5 @@
++import { DECOY_TITLE, DOCS_CONSOLE } from "./docs/console";
++import { useDocsStore } from "./docs/docsStore";
+ import {
+   scopedThreadKey,
+   scopeProjectRef,
+@@ -162,13 +164,17 @@ function startDocumentTitle(router: AppRouter): void {
+   let openThreadRef = readOpenThreadRef(router);
+   let onGuestPage = readOnGuestPage();
+   const write = async () => {
++    if (useDocsStore.getState().decoy) {
++      document.title = `${DECOY_TITLE} - T3 Docs`;
++      return;
++    }
+     if (!isClientSettingsHydrated() || getClientSettings().broadcastMode) {
+       if (document.title !== APP_DISPLAY_NAME) document.title = APP_DISPLAY_NAME;
+       return;
+     }
+     const m = await getMessages();
+     // GuestPage titles the tab after the shared thread.
+-    if (onGuestPage || getClientSettings().broadcastMode) return;
++    if (onGuestPage || getClientSettings().broadcastMode || useDocsStore.getState().decoy) return;
+     const thread =
+       openThreadRef === null
+         ? null
+@@ -181,7 +187,7 @@ function startDocumentTitle(router: AppRouter): void {
+               scopeProjectRef(thread.environmentId, thread.projectId),
+             ),
+           );
+-    const title = resolveWindowTitle({
++    const stockTitle = resolveWindowTitle({
+       appDisplayName: resolveServerBackedAppDisplayName({
+         baseName: APP_BASE_NAME,
+         fallbackDisplayName: APP_DISPLAY_NAME,
+@@ -198,9 +204,17 @@ function startDocumentTitle(router: AppRouter): void {
+       }),
+       desktop: isElectron,
+     });
++    const title = DOCS_CONSOLE
++      ? thread === null
++        ? "T3 Docs"
++        : `${thread.title} - T3 Docs`
++      : stockTitle;
+     // Projects change whenever any project does; most changes leave the title alone.
+     if (document.title !== title) document.title = title;
+   };
++  useDocsStore.subscribe((state, previous) => {
++    if (state.decoy !== previous.decoy) void write();
++  });
+   // The open thread's own shell, since the shell lists skip threads hidden by a tag filter.
+   let unsubscribeOpenThread = () => {};
+   const watchOpenThread = () => {
+diff --git a/apps/web/src/components/AppSidebarLayout.tsx b/apps/web/src/components/AppSidebarLayout.tsx
+index 2ba9a7b424..6ed7721772 100644
+--- a/apps/web/src/components/AppSidebarLayout.tsx
++++ b/apps/web/src/components/AppSidebarLayout.tsx
+@@ -13,6 +13,8 @@ import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/re
+ import { moveWorkspaceFocus, workspaceAreaProps } from "../lib/workspaceFocus";
+ import { isCommandPaletteOpen } from "../commandPaletteBus";
+ import { isElectron } from "../env";
++import { DOCS_CONSOLE } from "../docs/console";
++import { DocsWindow } from "../docs/DocsWindow";
+ import {
+   releaseThreadUndoShortcut,
+   threadUndoClaimsShortcut,
+@@ -489,6 +491,7 @@ export function AppSidebarLayout({
+         storageKey="chat_thread_sidebar_open"
+         style={sidebarProviderStyle}
+       >
++        {DOCS_CONSOLE ? <DocsWindow /> : null}
+         {showSidebar ? (
+           <>
+             <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index c2dc3f3c38..06dc3f2b80 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -2,6 +2,10 @@ import {
+   composerRequiresModifier,
+   composerShortcutEmpty,
+ } from "@t3tools/client-runtime/composer-shortcut-context";
++import { DOCS_CONSOLE, UNTITLED } from "../docs/console";
++import { DocsChat, DocsPageFit } from "../docs/DocsChat";
++import { DocsMainChat } from "../docs/DocsSlot";
++import { docsAgentState } from "../docs/docsThreadData";
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+ import { msg, useGT, useMessages, plural, part as gtPart } from "gt-react";
+@@ -3059,6 +3063,18 @@ export default function ChatView(props: ChatViewProps) {
+             : {}),
+           ...(originLink.open === undefined ? {} : { open: openOriginStable }),
+         };
++  const docsColumnRef = useRef<HTMLDivElement>(null);
++  const docsMain = !embedded && !poppedOut && !backgroundThread;
++  const openDocsFind = useStableCallback(() => {
++    if (threadFindEnabled && activeThreadKey !== null) openThreadFind(activeThreadKey);
++  });
++  const docsAgent = docsAgentState({
++    approval: activePendingApproval !== null,
++    input: activePendingUserInput !== null || activeThreadShell?.hasPendingUserInput === true,
++    working: isWorking,
++    failed: timelineThreadError != null,
++    runStatus: activeActivityRun?.status ?? null,
++  });
+   const activeThreadHasCompactableConversation = hasCompactableConversation({
+     visibleTurnItems: serverConversationRows,
+     hasMoreHistory: serverThreadHistory.hasMoreHistory,
+@@ -4203,11 +4219,16 @@ export default function ChatView(props: ChatViewProps) {
+         )}
+         data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
+         data-chat-column
++        ref={docsColumnRef}
++        data-docs-main={docsMain ? "" : undefined}
+         style={
+           {
+             "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
+           } as CSSProperties
+         }
++        data-docs-console
++        data-embedded={embedded ? "" : undefined}
++        data-panel-open={rightPanelOpen ? "" : undefined}
+         inert={rightPanelMaximized}
+         onMouseUp={preventMiddleClickPasteOutsideEditable}
+       >
+@@ -4455,6 +4476,7 @@ export default function ChatView(props: ChatViewProps) {
+               }}
+               inert={isRevertingCheckpoint}
+               data-chat-composer-overlay="true"
++              data-docs-blank={isDraftHeroState ? "" : undefined}
+               className={cn(
+                 TIMELINE_SELECTION_DRAG_LOCK_CLASS,
+                 isDraftHeroState
+@@ -4759,7 +4781,7 @@ export default function ChatView(props: ChatViewProps) {
+                                       : undefined
+                                   }
+                                   availableEnvironments={logicalProjectEnvironments}
+-                                  {...(isServerThread
++                                  {...(isServerThread || DOCS_CONSOLE
+                                     ? {}
+                                     : {
+                                         trailing: (
+@@ -4907,6 +4929,46 @@ export default function ChatView(props: ChatViewProps) {
+             )}
+           </ThreadFindCanvas>
+         </div>
++        {!DOCS_CONSOLE ? null : !docsMain ? (
++          <DocsPageFit columnRef={docsColumnRef} />
++        ) : (
++          <DocsChat
++            columnRef={docsColumnRef}
++            stage={{
++              threadRef: isServerThread ? routeThreadDetailRef : null,
++              projectRef: activeProject === null ? null : activeProjectRef,
++              title: isServerThread ? activeThread.title : UNTITLED,
++              agent: docsAgent,
++              workStartedAt: isWorking ? activeWorkStartedAt : null,
++              requests: pendingApprovals.length,
++              plan: detailsTaskList,
++              terminalOpen: terminalUiState.terminalOpen,
++              toggleTerminal: toggleTerminalVisibilityStable,
++              toggleRightPanel: toggleRightPanelStable,
++              find: threadFindEnabled ? openDocsFind : null,
++              copyLink: copyActiveThreadReferenceStable,
++            }}
++            share={
++              gitCwd !== null && knownIsGitRepo === true
++                ? {
++                    gitCwd,
++                    name: activeProject?.title ?? "",
++                    activeThreadRef,
++                    ...(draftId ? { draftId } : {}),
++                    onOpenChanges: addDiffSurfaceStable,
++                  }
++                : null
++            }
++            usage={{
++              environmentId: detailsEnvironmentId,
++              usage: activeContextWindow,
++              providerInstanceId: activeProviderInstanceId,
++              model: activeUsageModel,
++              sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
++              cwd: gitCwd,
++            }}
++          />
++        )}
+ 
+         {embedded ? null : (
+           <ChatTerminalDrawers
+@@ -5054,7 +5116,7 @@ export default function ChatView(props: ChatViewProps) {
+       checkpoints={serverProjection?.checkpoints}
+       checkpointScopes={serverProjection?.checkpointScopes}
+     >
+-      {content}
++      <DocsMainChat value={docsMain}>{content}</DocsMainChat>
+     </FileMetadataThreadProvider>
+   );
+ }
+diff --git a/apps/web/src/components/ComposerPromptEditorTiptap.tsx b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+index e8d4bd3032..0cc4583541 100644
+--- a/apps/web/src/components/ComposerPromptEditorTiptap.tsx
++++ b/apps/web/src/components/ComposerPromptEditorTiptap.tsx
+@@ -69,6 +69,9 @@ import {
+   type RefObject,
+ } from "react";
+ import { EditorContent, useEditor } from "@tiptap/react";
++import { DOCS_CONSOLE } from "~/docs/console";
++import { DocsMainChat } from "~/docs/DocsSlot";
++import { useDocsStore } from "~/docs/docsStore";
+ 
+ import {
+   clampCollapsedComposerCursor,
+@@ -2150,6 +2153,14 @@ function ComposerPromptEditorTiptapInner(
+     },
+     [],
+   );
++  const inDocsMainChat = use(DocsMainChat);
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the message box to the toolbar, which renders outside the chat
++  useEffect(() => {
++    if (!DOCS_CONSOLE || !inDocsMainChat || editor === null) return;
++    const { setEditor } = useDocsStore.getState();
++    setEditor(editor);
++    return () => setEditor(null);
++  }, [editor, inDocsMainChat]);
+ 
+   const onClipboardPasteCapture = (event: React.ClipboardEvent<HTMLElement>) => {
+     onPaste(event, (plainTextOnly) => {
+diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
+index 51e109708f..f9b297baca 100644
+--- a/apps/web/src/components/Sidebar.tsx
++++ b/apps/web/src/components/Sidebar.tsx
+@@ -1,4 +1,5 @@
+ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
++import { DOCS_CONSOLE } from "../docs/console";
+ import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
+ import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+ import { attachSidebarTree } from "../lib/sidebarTree";
+@@ -563,7 +564,9 @@ function useSidebarThreads(input: {
+   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
+   // Folders already separate the work, so boring mode has no Working shelf.
+   const workingShelfEnabled =
+-    useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
++    // The console keeps running threads in the list, where their label shows the state.
++    useClientSettings((s) => s.sidebarWorkingShelfEnabled && !DOCS_CONSOLE) &&
++    folderGroups === null;
+   const inboxReturnsVersion = useSyncExternalStore(
+     inboxReturns.subscribe,
+     inboxReturns.getSnapshot,
+@@ -4068,7 +4071,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+                         scopeThreadRef(thread.environmentId, thread.id),
+                       );
+                       const isCard =
+-                        section === "active" || section === "pinned" || section === "working";
++                        !DOCS_CONSOLE &&
++                        (section === "active" || section === "pinned" || section === "working");
+                       const outline = outlines.get(threadKey);
+                       const rowVariant = outline
+                         ? "outline"
+diff --git a/apps/web/src/components/chat/ChatComposer.tsx b/apps/web/src/components/chat/ChatComposer.tsx
+index 4f2ecd0084..e5501cb9b8 100644
+--- a/apps/web/src/components/chat/ChatComposer.tsx
++++ b/apps/web/src/components/chat/ChatComposer.tsx
+@@ -1,3 +1,4 @@
++import { DOCS_CONSOLE } from "../../docs/console";
+ import { copySnapshot } from "./copySnapshot";
+ import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
+ import { voiceMessageDuration } from "@t3tools/shared/speech";
+@@ -3491,12 +3492,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
+   );
+   const restingHiddenBlockCount = showInlineRestingControls
+     ? restingControlsHiddenBlockCount
+-    : composerControlsCollapsed
++    : composerControlsCollapsed || DOCS_CONSOLE
+       ? 0
+       : expandedControlsHiddenBlockCount;
+   const iconOnlyBlockCount = showInlineRestingControls
+     ? restingControlsIconOnlyBlockCount
+-    : composerControlsCollapsed
++    : composerControlsCollapsed || DOCS_CONSOLE
+       ? 0
+       : expandedControlsIconOnlyBlockCount;
+   const composerControls = (
+diff --git a/apps/web/src/components/chat/ComposerAttachmentStrip.tsx b/apps/web/src/components/chat/ComposerAttachmentStrip.tsx
+index fb6e1b1b30..d5dd42e474 100644
+--- a/apps/web/src/components/chat/ComposerAttachmentStrip.tsx
++++ b/apps/web/src/components/chat/ComposerAttachmentStrip.tsx
+@@ -878,6 +878,7 @@ export function ComposerAttachButton({
+             onPointerDown={(event) => event.preventDefault()}
+             onClick={onOpenPicker}
+             aria-label={gt`Attach files`}
++            data-docs-attach
+           />
+         }
+         label={
+@@ -901,7 +902,15 @@ export function ComposerAttachButton({
+       <SharedTooltipTrigger
+         render={
+           <MenuTrigger
+-            render={<Button type="button" variant="ghost" size="icon-sm" aria-label={label} />}
++            render={
++              <Button
++                type="button"
++                variant="ghost"
++                size="icon-sm"
++                aria-label={label}
++                data-docs-attach
++              />
++            }
+           />
+         }
+         label={label}
+diff --git a/apps/web/src/components/chat/ComposerControlsBar.tsx b/apps/web/src/components/chat/ComposerControlsBar.tsx
+index 4eb5246d52..30beb22688 100644
+--- a/apps/web/src/components/chat/ComposerControlsBar.tsx
++++ b/apps/web/src/components/chat/ComposerControlsBar.tsx
+@@ -1,3 +1,5 @@
++import { DOCS_CONSOLE } from "../../docs/console";
++import { DocsSlot } from "../../docs/DocsSlot";
+ import type { ChatComposerProps } from "./ChatComposer";
+ import type { PromptUltrathink } from "./TraitsPicker";
+ import type { ProviderInstanceEntry } from "../../providerInstances";
+@@ -140,7 +142,7 @@ export function ComposerControlsBar(props: {
+     overflowShowsPermissions,
+     pickerOwnsModeShortcut,
+   } = resolveComposerControlsOwnership({
+-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
++    matchesDefault: !DOCS_CONSOLE && (accessMatchesDefault || props.permissionsShownInStrip),
+     collapsed: composerControlsCollapsed,
+     measuredHiddenBlockCount,
+   });
+@@ -265,7 +267,7 @@ export function ComposerControlsBar(props: {
+     </ComposerControl>
+   ) : (
+     <>
+-      {composerModelPicker}
++      <DocsSlot name="model">{composerModelPicker}</DocsSlot>
+ 
+       <>
+         {restingBlockDefs.map((def, index) => {
+@@ -286,7 +288,7 @@ export function ComposerControlsBar(props: {
+                   "[&_[data-composer-control-label]]:pointer-events-none [&_[data-composer-control-label]]:invisible [&_[data-composer-control-label]]:absolute [&_[data-composer-control-label]]:w-max [&_[data-composer-control-label]]:max-w-none [&_[data-composer-control-compact-icon]]:[visibility:inherit] [&_[data-composer-control-compact-icon]]:relative",
+               )}
+             >
+-              {def.content}
++              {def.id === "mode" ? <DocsSlot name="mode">{def.content}</DocsSlot> : def.content}
+             </div>
+           );
+         })}
+diff --git a/apps/web/src/components/chat/ComposerPrimaryActions.tsx b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
+index 59efaba6c3..b597beb866 100644
+--- a/apps/web/src/components/chat/ComposerPrimaryActions.tsx
++++ b/apps/web/src/components/chat/ComposerPrimaryActions.tsx
+@@ -8,6 +8,8 @@ import {
+   type ReactNode,
+   type Ref,
+ } from "react";
++import { DOCS_CONSOLE } from "../../docs/console";
++import { DocsButtonLabel } from "../../docs/DocsButtonLabel";
+ import { msg, useGT, useMessages } from "gt-react";
+ import {
+   CheckIcon,
+@@ -188,6 +190,7 @@ function StopGenerationButton({
+             insidePendingAction ? "size-8 sm:size-7" : "size-8 sm:h-8 sm:w-8",
+           )}
+           onPointerDown={preserveComposerFocusOnPointerDown ? preventPointerFocus : undefined}
++          data-docs-key="stop"
+           disabled={!canOperateThread || isStopDisabled}
+           onClick={onStop}
+           aria-label={stopPhase === "pending" ? gt`Stopping` : gt`Stop generation`}
+@@ -201,6 +204,7 @@ function StopGenerationButton({
+             : gt({ context: "verb, stops the running agent" })`Interrupt`
+       }
+     >
++      <DocsButtonLabel word="Stop" />
+       <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
+         <rect x="2" y="2" width="8" height="8" rx="1.5" />
+       </svg>
+@@ -373,7 +377,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+   const withStopButton = (action: ReactNode) => (
+     <>
+       {action}
+-      {stopPhase === "pending" || stopPhase === "timedOut"
++      {stopPhase === "pending" || stopPhase === "timedOut" || (DOCS_CONSOLE && canInterrupt)
+         ? renderStopGenerationButton(false)
+         : null}
+     </>
+@@ -508,6 +512,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+   const sendButton = (
+     <button
+       type={showResume ? "button" : "submit"}
++      data-docs-key="send"
+       className={cn(
+         "relative isolate flex h-9 w-9 items-center justify-center overflow-hidden rounded-full shadow-xs transition-all duration-150 enabled:cursor-pointer enabled:inset-shadow-control-highlight hover:scale-105 active:inset-shadow-control-pressed active:shadow-none disabled:pointer-events-none disabled:shadow-none disabled:hover:scale-100 sm:h-8 sm:w-8 [&_svg]:pointer-events-none",
+         stageBackdropVariant
+@@ -542,6 +547,19 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
+           <StageBackdropButtonArt variant={stageBackdropVariant} />
+         </span>
+       ) : null}
++      <DocsButtonLabel
++        word={
++          showResume
++            ? "Resume"
++            : isEditingQueuedMessage
++              ? "Update"
++              : isRunning
++                ? isQueuing
++                  ? "Queue"
++                  : "Steer"
++                : "Send"
++        }
++      />
+       {isBusyOrHeld ? (
+         <Spinner size="sm" aria-hidden="true" />
+       ) : showResume ? (
+diff --git a/apps/web/src/components/chat/MessagesTimeline.logic.ts b/apps/web/src/components/chat/MessagesTimeline.logic.ts
+index cd148954a7..65bbb32989 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.logic.ts
++++ b/apps/web/src/components/chat/MessagesTimeline.logic.ts
+@@ -98,6 +98,8 @@ import {
+   formatSearchToolLabel,
+ } from "@t3tools/shared/toolActivityCopy";
+ import { isHostPath } from "@t3tools/shared/path";
++import type { DocsLayout } from "../../docs/docsRows";
++import { docsFoldedSteps } from "../../docs/docsStepLines";
+ 
+ export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
+   if (entry.kind === "message") {
+@@ -574,6 +576,10 @@ const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
+ export type MessagesTimelineRow = MessagesTimelineRowContent & {
+   readonly continuesWorkLog?: boolean;
+   readonly historyEndOrdinal?: number | undefined;
++  /** The steps a folded row stands for, which its comment names. */
++  readonly docsEntries?: ReadonlyArray<WorkLogEntry>;
++  /** Set where the row splits between the page and the comments beside it. */
++  readonly docsLayout?: DocsLayout;
+ };
+ 
+ export function timelineRowHistoryEndOrdinal(row: MessagesTimelineRow): number | undefined {
+@@ -2443,6 +2449,12 @@ export function deriveMessagesTimelineRows(
+         label: turnFold.label,
+         agents: agentsByRun.get(turnFold.runId),
+         expanded,
++        ...docsFoldedSteps(
++          [...turnFold.hiddenEntryIds].flatMap((id) => {
++            const hidden = timelineEntryById.get(id);
++            return hidden?.kind === "work" ? [hidden.entry] : [];
++          }),
++        ),
+       });
+     }
+ 
+@@ -2708,6 +2720,7 @@ export function deriveMessagesTimelineRows(
+             hasFailure:
+               latestToolEntry !== undefined &&
+               workEntryDisplayIndicatesToolFailure(latestToolEntry),
++            ...docsFoldedSteps(visibleGroupedEntries),
+           });
+           if (expanded) {
+             nextRows.push(
+@@ -2971,6 +2984,7 @@ export function deriveMessagesTimelineRows(
+         createdAt: input.activeTurnStartedAt ?? null,
+         groupId,
+         expanded,
++        ...docsFoldedSteps(groupedEntries),
+       });
+       if (expanded) {
+         nextRows.push(expandedWorkGroupRow(groupId, failedGroupAnchor.createdAt, groupedEntries));
+@@ -3355,6 +3369,8 @@ export function computeStableMessagesTimelineRows(
+   return anyChanged ? { byId: rebuiltIndex ?? previous.byId, result } : previous;
+ }
+ 
++const NO_ENTRIES: ReadonlyArray<WorkLogEntry> = [];
++
+ // Reused entries keep their references; only redecoded or rebuilt entries need deep equality.
+ function sameWorkEntries(a: ReadonlyArray<WorkLogEntry>, b: ReadonlyArray<WorkLogEntry>): boolean {
+   if (a.length === b.length && a.every((entry, index) => entry === b[index])) return true;
+@@ -3363,6 +3379,7 @@ function sameWorkEntries(a: ReadonlyArray<WorkLogEntry>, b: ReadonlyArray<WorkLo
+ 
+ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean {
+   if (a.kind !== b.kind || a.id !== b.id || a.continuesWorkLog !== b.continuesWorkLog) return false;
++  if (!sameWorkEntries(a.docsEntries ?? NO_ENTRIES, b.docsEntries ?? NO_ENTRIES)) return false;
+ 
+   switch (a.kind) {
+     case "working":
+diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
+index 8d2ee4c089..69fbddd25a 100644
+--- a/apps/web/src/components/chat/MessagesTimeline.tsx
++++ b/apps/web/src/components/chat/MessagesTimeline.tsx
+@@ -24,6 +24,13 @@ import { AudioPreviewUnmountContext } from "../files/AudioPreview";
+ import { ThreadFindTimelineContext } from "./ThreadFindProvider";
+ import { MarkdownFindContext } from "./markdownFindContext";
+ import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
++import { DOCS_CONSOLE } from "../../docs/console";
++import { DocsHeadingMessage } from "../../docs/DocsMessage";
++import { DocsOutlinePublisher } from "../../docs/DocsOutline";
++import { DocsApprovals, DocsRow } from "../../docs/DocsRow";
++import { DocsStepCard } from "../../docs/DocsStepCard";
++import { foldDocsRows } from "../../docs/docsRows";
++import { useDocsStore } from "../../docs/docsStore";
+ import { WorkLogBlock, WorkLogRow } from "./WorkLog";
+ import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
+ import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+@@ -777,7 +784,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
+     toolCallVisibility,
+     revealedMessageId,
+   });
+-  const rows = useStableRows(rawRows, listIdentityKey);
++  const openDocsLogs = useDocsStore((state) => state.openLogs);
++  const rows = foldDocsRows(useStableRows(rawRows, listIdentityKey), {
++    openLogs: openDocsLogs,
++    pending: pendingApprovalRequestIds,
++    working: isWorking,
++  });
+   // A long turn can page its user message out; that thread opens at the end like any other.
+   const anchorLastUserMessage =
+     openAtLastUserMessage &&
+@@ -1815,7 +1827,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
+           data-timeline-root="true"
+         >
+           <AudioPreviewUnmountContext value={onAudioUnmount}>
+-            <TimelineRowContent row={item} />
++            <DocsRow row={item} renderComment={renderDocsComment}>
++              <TimelineRowContent row={item} />
++            </DocsRow>
+           </AudioPreviewUnmountContext>
+         </div>
+       </div>
+@@ -1840,11 +1854,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
+         <TimelineRowCtx value={sharedState}>
+           <div className="messages-timeline-row-frame">
+             <div className="chat-content-lane overflow-x-clip" data-timeline-root="true">
+-              <WorkLogBlock>
+-                {unmatchedPendingApprovals.map((approval) => (
+-                  <TimelinePendingApprovalRow key={approval.requestId} approval={approval} />
+-                ))}
+-              </WorkLogBlock>
++              {DOCS_CONSOLE ? (
++                <DocsApprovals approvals={unmatchedPendingApprovals} />
++              ) : (
++                <WorkLogBlock>
++                  {unmatchedPendingApprovals.map((approval) => (
++                    <TimelinePendingApprovalRow key={approval.requestId} approval={approval} />
++                  ))}
++                </WorkLogBlock>
++              )}
+             </div>
+           </div>
+         </TimelineRowCtx>
+@@ -1961,6 +1979,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
+               ListHeaderComponent={listHeader}
+               ListFooterComponent={timelineListFooter}
+             />
++            <DocsOutlinePublisher
++              items={minimapItems}
++              threadKey={listIdentityKey}
++              onSelect={(index) => {
++                navigateTimeline();
++                void listRef.current?.scrollToIndex({
++                  index,
++                  animated: false,
++                  viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
++                });
++              }}
++            />
+             {timelineScrollNode ? (
+               <TimelineMinimap
+                 ref={minimapRef}
+@@ -2210,7 +2240,11 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
+       {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
+       {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
+       {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
+-      {row.kind === "message" && row.message.role === "user" ? <UserMessageRow row={row} /> : null}
++      {row.kind === "message" && row.message.role === "user" ? (
++        <DocsHeadingMessage row={row}>
++          <UserMessageRow row={row} />
++        </DocsHeadingMessage>
++      ) : null}
+       {row.kind === "message" && row.message.role === "assistant" ? (
+         <AssistantTimelineRow row={row} />
+       ) : null}
+@@ -2411,6 +2445,30 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
+   );
+ }
+ 
++function DocsTurnCard({ row }: { row: Extract<TimelineRow, { kind: "turn-fold" }> }) {
++  const ctx = use(TimelineRowCtx);
++  const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
++    ctx.onToggleTurnFold(row.runId),
++  );
++  return (
++    <DocsStepCard
++      entries={row.docsEntries ?? []}
++      label={row.label}
++      note={error ?? row.label}
++      expanded={row.expanded || loading}
++      onToggle={toggle}
++    />
++  );
++}
++
++function renderDocsComment(row: Extract<TimelineRow, { kind: "turn-fold" | "event" }>) {
++  return row.kind === "event" ? (
++    <V2EventTimelineRow row={row} />
++  ) : (
++    <DocsTurnCard key={row.id} row={row} />
++  );
++}
++
+ function AttemptFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "attempt-fold" }> }) {
+   const ctx = use(TimelineRowCtx);
+   const { loading, error, toggle } = useDeferredWorkLoading(row, () =>
+diff --git a/apps/web/src/components/chat/ProviderModelPicker.tsx b/apps/web/src/components/chat/ProviderModelPicker.tsx
+index 58a4b7608c..722342a9be 100644
+--- a/apps/web/src/components/chat/ProviderModelPicker.tsx
++++ b/apps/web/src/components/chat/ProviderModelPicker.tsx
+@@ -1,3 +1,4 @@
++import { DOCS_CONSOLE } from "../../docs/console";
+ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+ import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
+ import { ANTIGRAVITY_DEFAULT_MODEL } from "@t3tools/contracts/model";
+@@ -492,11 +493,14 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
+           };
+         }}
+         initialFocus={isCoarsePointer ? popupRef : searchInputRef}
+-        align={props.popupAlign ?? "start"}
++        align={DOCS_CONSOLE ? "start" : (props.popupAlign ?? "start")}
+         // Docked, the popup opens above the composer and slides over it when that space is short,
+         // so a short window gets its full height (Floating UI sizes to the viewport) instead of a sliver.
+         {...(docked
+-          ? { side: "top" as const, collisionAvoidance: { side: "shift", align: "shift" } as const }
++          ? {
++              side: DOCS_CONSOLE ? ("bottom" as const) : ("top" as const),
++              collisionAvoidance: { side: "shift", align: "shift" } as const,
++            }
+           : {})}
+         className="before:hidden"
+         padding="none"
+diff --git a/apps/web/src/components/chat/ThreadTimeline.tsx b/apps/web/src/components/chat/ThreadTimeline.tsx
+index 33ee22ae33..3a47cea91a 100644
+--- a/apps/web/src/components/chat/ThreadTimeline.tsx
++++ b/apps/web/src/components/chat/ThreadTimeline.tsx
+@@ -2,6 +2,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+ import { type ComponentProps, useLayoutEffect } from "react";
+ import { useIncrementalTimelineEntries } from "../../hooks/useIncrementalTimelineEntries";
+ import type { TimelineEntriesInput, TimelineEntry } from "../../session-logic";
++import { withoutTerminalTwins } from "../../docs/docsSteps";
+ import { useThreadNodes, useTimelineVisibleTurnItems } from "../../state/entities";
+ import {
+   peekRememberedThreadTimeline,
+@@ -38,7 +39,7 @@ export function ThreadTimeline({
+   syncing: boolean;
+   detailLoading: boolean;
+ }) {
+-  const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
++  const visibleTurnItems = withoutTerminalTwins(useTimelineVisibleTurnItems(threadDetailRef));
+   const nodes = useThreadNodes(threadDetailRef);
+   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
+   const serverEntries = useIncrementalTimelineEntries(
+diff --git a/apps/web/src/components/chat/runtimeModeConfig.ts b/apps/web/src/components/chat/runtimeModeConfig.ts
+index 99bc2961b6..5336ad91a3 100644
+--- a/apps/web/src/components/chat/runtimeModeConfig.ts
++++ b/apps/web/src/components/chat/runtimeModeConfig.ts
+@@ -7,6 +7,7 @@ import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+ import type { ProviderRuntimeModeLimit } from "@t3tools/contracts/server";
+ import { mSource, msg, type Msg } from "gt-react";
+ import type { MessageResolver } from "~/i18n/messages";
++import { DOCS_CONSOLE } from "~/docs/console";
+ import {
+   type LucideIcon,
+   LockIcon,
+@@ -42,6 +43,11 @@ export const runtimeModeConfig: Record<
+   },
+ };
+ 
++/** The document's own words for the two ends of the scale. Each description still says what it does. */
++const DOCS_LABELS: Partial<Record<RuntimeMode, string>> = DOCS_CONSOLE
++  ? { "approval-required": "Suggesting", "full-access": "Editing" }
++  : {};
++
+ export const runtimeModeOptions = Object.keys(runtimeModeConfig) as RuntimeMode[];
+ 
+ /** The modes a provider supports (all when it reports none) and the mode a thread really runs in. */
+@@ -110,7 +116,7 @@ export function resolveRuntimeModeOption(
+   return {
+     mode,
+     ...config,
+-    label: resolve(config.label),
++    label: DOCS_LABELS[mode] ?? resolve(config.label),
+     description: resolve(config.description),
+   };
+ }
+diff --git a/apps/web/src/components/chat/threadDetailsCardLayout.ts b/apps/web/src/components/chat/threadDetailsCardLayout.ts
+index 2fc2453a4d..62b4c36414 100644
+--- a/apps/web/src/components/chat/threadDetailsCardLayout.ts
++++ b/apps/web/src/components/chat/threadDetailsCardLayout.ts
+@@ -1,5 +1,6 @@
+ import type { PreviewMiniPlayerFrame } from "../preview/previewMiniPlayerLayout";
+ import { DETAILS_CARD_CLEARANCE } from "./chatCanvasLayout";
++import { DOCS_CONSOLE } from "../../docs/console";
+ 
+ export const THREAD_DETAILS_CARD_GAP = 12;
+ 
+@@ -31,6 +32,8 @@ export function resolveThreadDetailsCardLayout({
+   overlapsDetailsCard?: boolean;
+   topInset?: number;
+ }) {
++  // The right column holds the side of the chat, so the details card always opens as a popover.
++  if (DOCS_CONSOLE) return null;
+   const gap = THREAD_DETAILS_CARD_GAP;
+   const x = container.width - width - gap;
+   // The transition ends are sampled once, so a resize mid-animation can leave them
+diff --git a/apps/web/src/components/sidebar/SidebarThreadRow.tsx b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+index c0100efffe..f5278fc2d7 100644
+--- a/apps/web/src/components/sidebar/SidebarThreadRow.tsx
++++ b/apps/web/src/components/sidebar/SidebarThreadRow.tsx
+@@ -1,4 +1,6 @@
+ import { formatModelSlugName } from "@t3tools/shared/model";
++import { DocsOutline } from "../../docs/DocsOutline";
++import { DocsStatusChip, docsRowTone } from "../../docs/DocsThreadStatus";
+ import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
+ import { useAtomMount, useAtomValue } from "@effect/atom-react";
+ import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
+@@ -1134,7 +1136,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+     isActive: props.isActive,
+     isSelected,
+   });
+-  const isWokeStatus = topStatus?.icon === "woke";
+ 
+   const branchMismatch = resolveLocalCheckoutBranchMismatch({
+     effectiveEnvMode: thread.worktreePath === null ? "local" : "worktree",
+@@ -1965,6 +1966,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                     : "sidebar-row-slim"
+               }
+               aria-busy={isRegeneratingTitle || undefined}
++              data-docs-row={docsRowTone(topStatus?.icon)}
++              data-docs-active={props.isActive ? "" : undefined}
++              data-docs-section={variantAction}
+               className={cn(
+                 rowSurfaceClassName,
+                 outline && skipOffscreenClassName,
+@@ -2057,18 +2061,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+                       <AlarmClockIcon aria-hidden className="size-3" />
+                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
+                     </span>
+-                  ) : (inFolder || isWokeStatus) && topStatus ? (
+-                    // Folder rows have no status line, so the status takes the time slot.
+-                    // Outline rows keep the room for the title and show the icon alone.
+-                    <span
+-                      className={cn(
+-                        "inline-flex items-center gap-1 text-xs font-medium",
+-                        topStatus.className,
+-                      )}
+-                    >
+-                      <TopStatusIcon icon={topStatus.icon} />
+-                      {outline ? null : topStatus.label}
+-                    </span>
++                  ) : topStatus ? (
++                    <DocsStatusChip icon={topStatus.icon} label={topStatus.label} />
+                   ) : outline ? null : (
+                     <span className="text-xs">
+                       <RelativeTimeLabel
+@@ -2167,6 +2161,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
+           </div>
+           {multiline ? metaLine : null}
+         </ThreadHoverCardTrigger>
++        {props.isActive ? <DocsOutline threadKey={threadKey} /> : null}
+       </li>
+     );
+   }
+diff --git a/apps/web/src/hooks/useTheme.ts b/apps/web/src/hooks/useTheme.ts
+index 42b1c53ab6..8932af047f 100644
+--- a/apps/web/src/hooks/useTheme.ts
++++ b/apps/web/src/hooks/useTheme.ts
+@@ -1,4 +1,5 @@
+ import * as Function from "effect/Function";
++import { DOCS_CONSOLE } from "../docs/console";
+ import type { DesktopBridge } from "@t3tools/contracts/ipc";
+ import { safeErrorLogAttributes } from "@t3tools/client-runtime/errors";
+ import * as Schema from "effect/Schema";
+@@ -40,6 +41,14 @@ type DesktopThemeBridge = Pick<DesktopBridge, "setTheme">;
+ 
+ const STORAGE_KEY = "t3code:theme";
+ const MEDIA_QUERY = "(prefers-color-scheme: dark)";
++const DOCS_THEME_SNAPSHOT: ThemeSnapshot = {
++  theme: "light",
++  resolvedTheme: "light",
++  systemDark: false,
++  followSystem: false,
++  appearanceMode: "light",
++  themeHalves: null,
++};
+ const DEFAULT_THEME_SNAPSHOT: ThemeSnapshot = {
+   theme: "system",
+   resolvedTheme: "light",
+@@ -414,6 +423,8 @@ function readSnapshot({
+   onReadFailure,
+   theme = getStored(onReadFailure),
+ }: { onReadFailure?: () => void; theme?: Theme } = {}): ThemeSnapshot {
++  // The document has one look. Saved theme choices stay stored for the bundled frontend.
++  if (DOCS_CONSOLE) return (lastSnapshot ??= DOCS_THEME_SNAPSHOT);
+   const appearanceMode = readAppearanceModePreference(theme, onReadFailure);
+   const followSystem = appearanceMode === "system";
+   const systemDark = followSystem ? getSystemDark() : false;
+diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
+index 21a4ca668d..60997d0bfd 100644
+--- a/apps/web/src/main.tsx
++++ b/apps/web/src/main.tsx
+@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
+ 
+ import "@fontsource-variable/inter";
+ import "./index.css";
++import "./docs/docs.css";
+ 
+ import { trackKeyboardLayout } from "@t3tools/shared/keyboardLayout";
+ import { hasCloudPublicConfig, resolveCloudPublicConfig } from "./cloud/publicConfig";
+diff --git a/apps/web/src/themePalette.ts b/apps/web/src/themePalette.ts
+index 92977d0ab2..d793b360f5 100644
+--- a/apps/web/src/themePalette.ts
++++ b/apps/web/src/themePalette.ts
+@@ -1,4 +1,6 @@
+ import type { EnvironmentTheme } from "@t3tools/contracts/server";
++import { DOCS_CONSOLE } from "./docs/console";
++import { DOCS_SYNTAX } from "./docs/docsSyntax";
+ import * as Equal from "effect/Equal";
+ import * as Option from "effect/Option";
+ import * as Schema from "effect/Schema";
+@@ -135,6 +137,7 @@ const themeSyntaxListeners = new Set<() => void>();
+ let appliedThemeSyntax: ThemeDefinition["syntax"];
+ 
+ export function getAppliedThemeSyntax(appearance: ThemeAppearance): ThemeSyntax | undefined {
++  if (DOCS_CONSOLE) return DOCS_SYNTAX;
+   return appliedThemeSyntax?.[appearance];
+ }
+ 
+diff --git a/apps/web/src/vite-env.d.ts b/apps/web/src/vite-env.d.ts
+index 7755de0dcd..d712d41905 100644
+--- a/apps/web/src/vite-env.d.ts
++++ b/apps/web/src/vite-env.d.ts
+@@ -18,6 +18,7 @@ interface ImportMetaEnv {
+   readonly VITE_RELAY_OTLP_TRACES_TOKEN: string;
+   readonly T3CODE_DESKTOP_UPDATE_REPOSITORY: string;
+   readonly APP_VERSION: string;
++  readonly VITE_DOCS_OPERATOR?: string;
+ }
+ 
+ interface ImportMeta {
+diff --git a/vite.config.ts b/vite.config.ts
+index af47b26e7c..3186f08153 100644
+--- a/vite.config.ts
++++ b/vite.config.ts
+@@ -968,6 +968,14 @@ export default defineConfig({
+           "t3code/no-mobile-uniwind-theme-escape-hatches": ["error", { allowUniwindTheme: true }],
+         },
+       },
++      {
++        // This skin styles itself from docs.css, and its fixed labels are artwork.
++        files: ["apps/web/src/docs/**"],
++        rules: {
++          "shadcn/no-unknown-classes": "off",
++          "t3code/no-untranslated-copy": "off",
++        },
++      },
+     ],
+     options: {
+       reportUnusedDisableDirectives: "error",
