@@ -6,6 +6,7 @@ import type { WorkLogEntry } from "../session-logic";
 import { ANIMAL_NAME, failedWords, MAIN_ANIMAL, verbWords, type Animal } from "./agents";
 import { DocsAvatar } from "./DocsAvatar";
 import { DocsIcon } from "./DocsIcon";
+import { DocsSpinner } from "./DocsSpinner";
 import { useDocsStore } from "./docsStore";
 import {
   summarizeDocsSteps,
@@ -53,7 +54,7 @@ function StepLine({
 }) {
   return (
     <span className="docs-step" data-tone={tone} data-brief={brief ? "" : undefined}>
-      {icon === "spinner" ? <i aria-hidden className="docs-spinner" /> : <DocsIcon name={icon} />}
+      {icon === "spinner" ? <DocsSpinner /> : <DocsIcon name={icon} />}
       <span>{children}</span>
     </span>
   );

@@ -12,6 +12,7 @@ import { buildThreadRouteParams } from "../threadRoutes";
 import { useUiStateStore } from "../uiStateStore";
 import { DocsIcon } from "./DocsIcon";
 import { useDocsStore, type DocsStage } from "./docsStore";
+import { DocsSpinner } from "./DocsSpinner";
 
 const MAX_TABS = 8;
 
@@ -52,7 +53,7 @@ function Tab({
           />
         }
       >
-        {state === "working" ? <i aria-hidden className="docs-spinner" /> : <DocsSheet />}
+        {state === "working" ? <DocsSpinner /> : <DocsSheet />}
         <span dir="auto">
           {state === "asks" ? "(1) " : ""}
           {title}

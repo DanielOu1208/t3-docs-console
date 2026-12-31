@@ -127,7 +127,6 @@ html:root {
 .docs-space {
   flex: 1;
 }
-/* An open ring that stays still: a turning one would repaint the window for the whole turn. */
 .docs-spinner {
   display: inline-block;
   width: 14px;
@@ -136,6 +135,10 @@ html:root {
   border: 2px solid var(--gd-blue);
   border-right-color: transparent;
   border-radius: 50%;
+}
+.docs-syncing {
+  display: inline-flex;
+  flex: none;
 }
 
 /* Browser */

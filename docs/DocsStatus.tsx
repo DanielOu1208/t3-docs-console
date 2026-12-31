@@ -1,6 +1,7 @@
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useNowSecond } from "../hooks/useNowSecond";
 import { DocsIcon } from "./DocsIcon";
+import { DocsSyncing } from "./DocsSpinner";
 import type { DocsStage } from "./docsStore";
 import { shortTime } from "./docsTime";
 
@@ -19,7 +20,7 @@ export function DocsStatus({ stage }: { readonly stage: DocsStage }) {
     case "running":
       return (
         <span className="docs-status">
-          <DocsIcon name="sync" />
+          <DocsSyncing />
           {stage.workStartedAt === null ? "Saving…" : <Saving since={stage.workStartedAt} />}
         </span>
       );

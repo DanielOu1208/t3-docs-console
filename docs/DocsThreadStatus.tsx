@@ -1,4 +1,5 @@
 import type { SidebarTopStatusKind } from "../components/Sidebar.logic";
+import { DocsSpinner } from "./DocsSpinner";
 
 type TopStatusIconKind = SidebarTopStatusKind | "action" | "connection" | "goal";
 export type DocsRowTone = "hold" | "run" | "ok" | "off";
@@ -43,7 +44,7 @@ export function DocsStatusChip({
   readonly label: string;
 }) {
   if (docsRowTone(icon) === "run") {
-    return <i role="img" aria-label={label} className="docs-spinner" />;
+    return <DocsSpinner label={label} />;
   }
   return (
     <span className="docs-row-chip" data-tone={docsRowTone(icon)}>
