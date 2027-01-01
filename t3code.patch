@@ -95,7 +95,7 @@ index 2ba9a7b424..6ed7721772 100644
            <>
              <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />
 diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
-index c2dc3f3c38..06dc3f2b80 100644
+index c2dc3f3c38..77422c52e9 100644
 --- a/apps/web/src/components/ChatView.tsx
 +++ b/apps/web/src/components/ChatView.tsx
 @@ -2,6 +2,10 @@ import {
@@ -128,12 +128,13 @@ index c2dc3f3c38..06dc3f2b80 100644
    const activeThreadHasCompactableConversation = hasCompactableConversation({
      visibleTurnItems: serverConversationRows,
      hasMoreHistory: serverThreadHistory.hasMoreHistory,
-@@ -4203,11 +4219,16 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4203,11 +4219,17 @@ export default function ChatView(props: ChatViewProps) {
          )}
          data-chat-column-maximized-away={rightPanelMaximized ? "true" : "false"}
          data-chat-column
 +        ref={docsColumnRef}
 +        data-docs-main={docsMain ? "" : undefined}
++        data-docs-empty={docsMain && isDraftHeroState ? "" : undefined}
          style={
            {
              "--chat-header-height": embedded ? "0px" : "var(--workspace-topbar-height)",
@@ -145,7 +146,7 @@ index c2dc3f3c38..06dc3f2b80 100644
          inert={rightPanelMaximized}
          onMouseUp={preventMiddleClickPasteOutsideEditable}
        >
-@@ -4455,6 +4476,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4455,6 +4477,7 @@ export default function ChatView(props: ChatViewProps) {
                }}
                inert={isRevertingCheckpoint}
                data-chat-composer-overlay="true"
@@ -153,7 +154,7 @@ index c2dc3f3c38..06dc3f2b80 100644
                className={cn(
                  TIMELINE_SELECTION_DRAG_LOCK_CLASS,
                  isDraftHeroState
-@@ -4759,7 +4781,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4759,7 +4782,7 @@ export default function ChatView(props: ChatViewProps) {
                                        : undefined
                                    }
                                    availableEnvironments={logicalProjectEnvironments}
@@ -162,7 +163,7 @@ index c2dc3f3c38..06dc3f2b80 100644
                                      ? {}
                                      : {
                                          trailing: (
-@@ -4907,6 +4929,46 @@ export default function ChatView(props: ChatViewProps) {
+@@ -4907,6 +4930,46 @@ export default function ChatView(props: ChatViewProps) {
              )}
            </ThreadFindCanvas>
          </div>
@@ -209,7 +210,7 @@ index c2dc3f3c38..06dc3f2b80 100644
  
          {embedded ? null : (
            <ChatTerminalDrawers
-@@ -5054,7 +5116,7 @@ export default function ChatView(props: ChatViewProps) {
+@@ -5054,7 +5117,7 @@ export default function ChatView(props: ChatViewProps) {
        checkpoints={serverProjection?.checkpoints}
        checkpointScopes={serverProjection?.checkpointScopes}
      >
@@ -505,7 +506,7 @@ index cd148954a7..65bbb32989 100644
    switch (a.kind) {
      case "working":
 diff --git a/apps/web/src/components/chat/MessagesTimeline.tsx b/apps/web/src/components/chat/MessagesTimeline.tsx
-index 8d2ee4c089..69fbddd25a 100644
+index 8d2ee4c089..2542998123 100644
 --- a/apps/web/src/components/chat/MessagesTimeline.tsx
 +++ b/apps/web/src/components/chat/MessagesTimeline.tsx
 @@ -24,6 +24,13 @@ import { AudioPreviewUnmountContext } from "../files/AudioPreview";
@@ -515,7 +516,7 @@ index 8d2ee4c089..69fbddd25a 100644
 +import { DOCS_CONSOLE } from "../../docs/console";
 +import { DocsHeadingMessage } from "../../docs/DocsMessage";
 +import { DocsOutlinePublisher } from "../../docs/DocsOutline";
-+import { DocsApprovals, DocsRow } from "../../docs/DocsRow";
++import { DocsApprovals, DocsCommentRoom, DocsRow } from "../../docs/DocsRow";
 +import { DocsStepCard } from "../../docs/DocsStepCard";
 +import { foldDocsRows } from "../../docs/docsRows";
 +import { useDocsStore } from "../../docs/docsStore";
@@ -547,7 +548,7 @@ index 8d2ee4c089..69fbddd25a 100644
            </AudioPreviewUnmountContext>
          </div>
        </div>
-@@ -1840,11 +1854,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
+@@ -1840,15 +1854,20 @@ const ConversationTimeline = memo(function ConversationTimeline({
          <TimelineRowCtx value={sharedState}>
            <div className="messages-timeline-row-frame">
              <div className="chat-content-lane overflow-x-clip" data-timeline-root="true">
@@ -568,7 +569,12 @@ index 8d2ee4c089..69fbddd25a 100644
              </div>
            </div>
          </TimelineRowCtx>
-@@ -1961,6 +1979,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
+       ) : null}
++      {DOCS_CONSOLE ? <DocsCommentRoom rows={rows} /> : null}
+     </TimelineListFooter>
+   );
+ 
+@@ -1961,6 +1980,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
                ListHeaderComponent={listHeader}
                ListFooterComponent={timelineListFooter}
              />
@@ -587,7 +593,7 @@ index 8d2ee4c089..69fbddd25a 100644
              {timelineScrollNode ? (
                <TimelineMinimap
                  ref={minimapRef}
-@@ -2210,7 +2240,11 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
+@@ -2210,7 +2241,11 @@ const TimelineRowContent = memo(function TimelineRowContent({ row }: { row: Time
        {row.kind === "turn-fold" ? <TurnFoldTimelineRow key={row.id} row={row} /> : null}
        {row.kind === "attempt-fold" ? <AttemptFoldTimelineRow row={row} /> : null}
        {row.kind === "context-compaction" ? <ContextCompactionTimelineRow row={row} /> : null}
@@ -600,7 +606,7 @@ index 8d2ee4c089..69fbddd25a 100644
        {row.kind === "message" && row.message.role === "assistant" ? (
          <AssistantTimelineRow row={row} />
        ) : null}
-@@ -2411,6 +2445,30 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
+@@ -2411,6 +2446,30 @@ function TurnFoldTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "turn-
    );
  }
  

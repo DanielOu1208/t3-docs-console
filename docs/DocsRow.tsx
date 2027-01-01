@@ -1,6 +1,6 @@
 import type { TimelineRow } from "../components/chat/timelineRowContext";
 import { TimelineRowCtx } from "../components/chat/timelineRowContext";
-import { Fragment, use, type ReactNode } from "react";
+import { Fragment, use, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import type { PendingApproval } from "../session-logic";
 import { helperAnimal } from "./agents";
@@ -8,22 +8,42 @@ import { DOCS_CONSOLE } from "./console";
 import { DocsMainChat } from "./DocsSlot";
 import { DocsCommentHead, DocsStepRowCard, isStepRow } from "./DocsStepCard";
 import { DocsSuggestedText, DocsSuggestionCard } from "./DocsSuggestion";
+import { listDocsRows, trackDocsBox } from "./docsFloat";
 import { commentTime } from "./docsTime";
 import { DocsTodo } from "./DocsTodo";
 
 function DocsGrid({
+  id,
   comments,
   children,
 }: {
+  readonly id?: string;
   readonly comments: ReactNode;
   readonly children: ReactNode;
 }) {
   return (
-    <div className="docs-grid">
-      {comments === null ? null : <div className="docs-comments">{comments}</div>}
-      <div className="docs-page">{children}</div>
+    <div className="docs-grid" data-docs-grid={id}>
+      {comments === null ? null : (
+        <div ref={trackDocsBox} className="docs-comments">
+          {comments}
+        </div>
+      )}
+      <div ref={trackDocsBox} className="docs-page">
+        {children}
+      </div>
     </div>
   );
+}
+
+/** Sits after the last row and keeps room for comments that hang below it. */
+export function DocsCommentRoom({ rows }: { readonly rows: ReadonlyArray<TimelineRow> }) {
+  const ref = useRef<HTMLDivElement>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- places the comments from sizes only the browser knows
+  useLayoutEffect(
+    () => (ref.current === null ? undefined : listDocsRows(ref.current, rows)),
+    [rows],
+  );
+  return <div ref={ref} aria-hidden />;
 }
 
 /** Approvals the timeline has no row for yet. */
@@ -73,7 +93,13 @@ export function DocsRow({
   const main = use(DocsMainChat);
   if (!DOCS_CONSOLE) return children;
   const layout = row.docsLayout;
-  if (layout === undefined) return <DocsGrid comments={null}>{children}</DocsGrid>;
+  if (layout === undefined) {
+    return (
+      <DocsGrid id={row.id} comments={null}>
+        {children}
+      </DocsGrid>
+    );
+  }
   const approvals = layout.approvals.flatMap((id) => pendingApprovals.get(id) ?? []);
   const comments = groupComments(layout.comments).map((group) => {
     const [first] = group;
@@ -91,7 +117,12 @@ export function DocsRow({
     }
     const live = layout.cursor && approvals.length === 0 && group.includes(layout.comments.at(-1)!);
     return (
-      <div key={first.id} className="docs-card" data-live={live ? "" : undefined}>
+      <div
+        key={first.id}
+        className="docs-card"
+        data-live={live ? "" : undefined}
+        data-tight={!layout.cursor && group.every(isStepRow) ? "" : undefined}
+      >
         <DocsCommentHead
           when={live ? "Now" : first.createdAt === null ? "" : commentTime(first.createdAt)}
         />
@@ -113,6 +144,7 @@ export function DocsRow({
   return (
     <div data-docs-cursor={writesText ? "" : undefined}>
       <DocsGrid
+        id={row.id}
         comments={
           comments.length + approvals.length === 0 && !todo ? null : (
             <>

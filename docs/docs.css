@@ -26,6 +26,7 @@ html:root:root [data-app-sidebar] {
   --gd-canvas: #f9fbfd;
   --gd-bar: #edf2fa;
   --gd-line: #dfe2e6;
+  --gd-edge: #c4c7c5;
   --gd-rule: #c7c7c7;
   --gd-blue: #0b57d0;
   --gd-sky: #c2e7ff;
@@ -884,34 +885,27 @@ main[data-slot="sidebar-inset"] {
 /* The sheet runs behind the scroller, so the page has no joints between messages. */
 [data-docs-main]::before {
   position: absolute;
-  top: 28px;
-  bottom: 0;
-  left: var(--docs-left);
+  inset: 0 auto 0 var(--docs-left);
   width: var(--docs-page);
-  border: 1px solid var(--gd-line);
-  border-bottom: 0;
+  border: 1px solid var(--gd-edge);
+  border-block: 0;
   background: #fff;
   content: "";
 }
-[data-docs-main]::after {
+[data-docs-main][data-docs-empty]::before {
+  top: 12px;
+  border-top: 1px solid var(--gd-edge);
+}
+/* The top of the document. It scrolls away, and then the page runs up to the toolbar. */
+[data-docs-main] .messages-timeline-scroll::before {
   position: absolute;
-  z-index: 5;
   top: 0;
-  right: 0;
-  left: 0;
-  height: 28px;
-  border: 5px solid var(--gd-canvas);
-  border-width: 4px 0 8px;
-  background:
-    linear-gradient(#e6e9ed, #e6e9ed) var(--docs-left) 0 / var(--docs-pad) 100% no-repeat,
-    linear-gradient(#e6e9ed, #e6e9ed) calc(var(--docs-left) + var(--docs-page) - var(--docs-pad))
-      0 / var(--docs-pad) 100% no-repeat,
-    linear-gradient(#fff, #fff) var(--docs-left) 0 / var(--docs-page) 5px no-repeat,
-    linear-gradient(#fff, #fff) var(--docs-left) 10px / var(--docs-page) 6px no-repeat,
-    repeating-linear-gradient(90deg, #b8bcc0 0 1px, #fff 1px 12px) var(--docs-left) 0 /
-      var(--docs-page) 100% no-repeat;
+  left: var(--docs-left);
+  width: var(--docs-page);
+  height: 13px;
+  border-bottom: 1px solid var(--gd-edge);
+  background: var(--gd-canvas);
   content: "";
-  pointer-events: none;
 }
 [data-docs-console] [data-chat-canvas],
 [data-docs-main] .messages-timeline-scroll,
@@ -929,7 +923,8 @@ main[data-slot="sidebar-inset"] {
   mask: none;
 }
 [data-docs-main] .messages-timeline-scroll {
-  padding-top: 40px;
+  position: relative;
+  padding-top: 60px;
   scrollbar-gutter: auto;
 }
 [data-docs-console] .messages-timeline-row-frame,
@@ -945,6 +940,21 @@ main[data-slot="sidebar-inset"] {
   grid-template-columns: var(--docs-page) minmax(0, 318px);
   column-gap: 16px;
   padding-left: var(--docs-left);
+}
+/* Comments float beside the page, so a tall one never pushes the text apart. */
+[data-docs-comments="side"] .docs-grid {
+  position: relative;
+}
+[data-docs-comments="side"] .docs-comments {
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  left: 0;
+  padding-bottom: 0;
+}
+/* The list clips every row to its own box. */
+[data-docs-comments="side"] .legend-list-content-container > * > * {
+  contain: none !important;
 }
 .docs-page {
   min-width: 0;
@@ -1159,6 +1169,37 @@ button.docs-lines:hover {
     0 1px 3px 1px #00000026,
     0 1px 2px #0000004d;
 }
+/* Once the agent has moved on, its comments take as little room as they can. */
+[data-docs-comments="side"] .docs-card[data-tight] {
+  padding: 6px 12px;
+}
+[data-docs-comments="side"] .docs-card[data-tight] > .docs-who,
+[data-docs-comments="side"] [data-tight] .docs-step ~ .docs-step > .docs-icon {
+  display: none;
+}
+[data-docs-comments="side"] [data-tight] .docs-lines > span {
+  display: block;
+}
+[data-docs-comments="side"] [data-tight] .docs-lines {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+[data-docs-comments="side"] [data-tight] .docs-lines:not(:last-child) {
+  -webkit-line-clamp: 1;
+}
+[data-docs-comments="side"] [data-tight] :is(.docs-step, .docs-step > span) {
+  display: inline;
+}
+[data-docs-comments="side"] [data-tight] .docs-step > .docs-icon {
+  display: inline-block;
+  margin: 0 6px 0 0;
+  vertical-align: -4px;
+}
+[data-docs-comments="side"] [data-tight] .docs-step ~ .docs-step::before {
+  content: " · ";
+}
 .docs-who {
   display: flex;
   align-items: center;
@@ -1367,11 +1408,12 @@ button.docs-lines:hover {
 }
 [data-docs-main] [data-chat-composer-overlay] [data-chat-composer-stack] {
   padding-top: 12px;
+  border-top: 1px solid var(--gd-edge);
   background: var(--gd-canvas);
 }
 [data-docs-main] [data-chat-composer-overlay] [data-chat-composer-form] {
   padding: 16px calc(var(--docs-pad) - 74px) 10px calc(var(--docs-pad) - 18px);
-  border: 1px solid var(--gd-line);
+  border: 1px solid var(--gd-edge);
   border-bottom: 0;
   background: #fff;
 }
@@ -1420,6 +1462,7 @@ button.docs-lines:hover {
 }
 [data-docs-main] [data-docs-blank] [data-chat-composer-stack] {
   padding-top: 0;
+  border-top: 0;
   background: none;
 }
 [data-docs-main] [data-docs-blank] [data-chat-composer-form] {

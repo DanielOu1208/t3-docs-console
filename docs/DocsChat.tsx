@@ -10,6 +10,7 @@ import { useRightPanelStore } from "../rightPanelStore";
 import { useDescendantSubagentShells } from "../state/entities";
 import { ANIMAL_NAME, helperAnimal, MAIN_ANIMAL } from "./agents";
 import { DocsAvatar } from "./DocsAvatar";
+import { refloatDocs } from "./docsFloat";
 import { DocsIcon } from "./DocsIcon";
 import { DocsSlot } from "./DocsSlot";
 import { useDocsComments, useDocsStore, type DocsStage } from "./docsStore";
@@ -34,6 +35,7 @@ function layoutDocs(element: HTMLElement, comments: boolean): void {
     "--docs-pad",
     `${Math.round(Math.min(96, Math.max(20, page * 0.118)))}px`,
   );
+  refloatDocs(element);
 }
 
 function Share(props: Parameters<typeof ThreadGitActionsControl>[0]) {

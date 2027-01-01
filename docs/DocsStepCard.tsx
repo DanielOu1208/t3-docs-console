@@ -133,7 +133,7 @@ export function DocsStepCard({
   if (empty && phase === "held") return null;
   const asking = live && entries.at(-1)?.itemType === "user_input_request";
   const body = (
-    <>
+    <span>
       {lines.map((line) => (
         <EndedLine key={`${line.verb} ${line.stopped}`} line={line} />
       ))}
@@ -149,7 +149,7 @@ export function DocsStepCard({
           {onToggle === null ? null : <u>{expanded ? "Hide the full log" : "See the full log"}</u>}
         </span>
       )}
-    </>
+    </span>
   );
   const props = { className: "docs-lines" };
   return onToggle === null ? (
