@@ -48,6 +48,8 @@ interface DocsState {
   /** Steps shown in full on the page. Steps T3 Code can fold keep their own state. */
   readonly openLogs: ReadonlySet<string>;
   readonly toggleLog: (rowId: string) => void;
+  readonly todoOpen: boolean;
+  readonly toggleTodo: () => void;
   /** The harmless document that hides the whole window. */
   readonly decoy: boolean;
   readonly toggleDecoy: () => void;
@@ -92,6 +94,8 @@ export const useDocsStore = create<DocsState>()((set, get) => ({
       if (!openLogs.delete(rowId)) openLogs.add(rowId);
       return { openLogs };
     }),
+  todoOpen: false,
+  toggleTodo: () => set((state) => ({ todoOpen: !state.todoOpen })),
   decoy: false,
   toggleDecoy: () => set((state) => ({ decoy: !state.decoy })),
   closedTabs: new Map(),

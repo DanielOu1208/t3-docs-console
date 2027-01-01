@@ -337,6 +337,7 @@ html:root {
 }
 .docs-window :is(button, input):focus-visible,
 .docs-lines:focus-visible,
+.docs-todo > button:focus-visible,
 .docs-app:focus-visible,
 .docs-count:focus-visible {
   outline: 2px solid var(--gd-blue);
@@ -972,6 +973,9 @@ main[data-slot="sidebar-inset"] {
 [data-docs-console]:not([data-docs-comments="side"]) .docs-page {
   grid-row: auto;
 }
+.docs-comments:empty {
+  display: none;
+}
 [data-docs-comments="off"] .docs-card:not([role="group"]) {
   display: none;
 }
@@ -1121,29 +1125,6 @@ main[data-slot="sidebar-inset"] {
   background: #e6f4ea;
   font-size: 0.86rem;
 }
-.docs-checklist {
-  padding: 4px 0 8px;
-  font: 400 0.917rem/1.7 var(--gd-page-font);
-}
-.docs-checklist li {
-  display: flex;
-  gap: 9px;
-}
-.docs-checklist .docs-icon {
-  margin-top: 3px;
-  font-size: 19px;
-}
-.docs-checklist [data-state="completed"] > span {
-  color: #80868b;
-  text-decoration: line-through;
-}
-.docs-checklist [data-state="completed"] .docs-icon {
-  color: var(--gd-blue);
-}
-.docs-checklist [data-state="running"] {
-  font-weight: 700;
-}
-
 /* Comments */
 .docs-card {
   display: block;
@@ -1262,6 +1243,67 @@ button.docs-lines:hover {
   flex: none;
   color: var(--gd-blue);
   text-decoration: none;
+}
+.docs-todo {
+  padding: 4px;
+}
+.docs-todo > button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+  cursor: pointer;
+}
+.docs-todo > button:hover {
+  background: #0000000a;
+}
+.docs-todo b {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.docs-todo .docs-icon {
+  font-size: 16px;
+  line-height: 18px;
+}
+.docs-todo > button > span {
+  overflow: hidden;
+  grid-column: 2 / -1;
+  color: var(--gd-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.docs-todo ul {
+  overflow-y: auto;
+  max-height: min(260px, 40vh);
+  padding: 2px 8px 6px;
+  font-size: 13px;
+  line-height: 18px;
+  overscroll-behavior: contain;
+}
+.docs-todo li {
+  display: flex;
+  gap: 8px;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.docs-todo li > span {
+  min-width: 0;
+}
+.docs-todo [data-state="completed"] > span {
+  color: var(--gd-faint);
+  text-decoration: line-through;
+}
+.docs-todo [data-state="completed"] .docs-icon {
+  color: var(--gd-blue);
+}
+.docs-todo [data-state="running"] {
+  font-weight: 500;
 }
 .docs-answers {
   display: flex;

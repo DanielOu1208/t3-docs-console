@@ -5,7 +5,7 @@ An unofficial custom frontend that disguises the T3 Code desktop app as a Google
 ![An agent editing a document, with its steps as margin comments and one suggestion waiting for an answer](images/suggestion.png)
 
 - Each thread is a document. Your messages are headings, and the agent writes the page under them.
-- The agent is an anonymous animal. Its steps show up as comments in the margin.
+- The agent is an anonymous animal. Its steps show up as comments in the margin, with its to-do list in a small card below them.
 - Approvals are suggestions: ✓ accepts, ✗ declines.
 - The toolbar formats your message, picks the model and switches between **Editing** (full access) and **Suggesting** (asks first).
 - Files, changes, the terminal and the browser open from the icons on the right.

@@ -5,28 +5,11 @@ import { Fragment, use, type ReactNode } from "react";
 import type { PendingApproval } from "../session-logic";
 import { helperAnimal } from "./agents";
 import { DOCS_CONSOLE } from "./console";
-import { DocsIcon } from "./DocsIcon";
 import { DocsMainChat } from "./DocsSlot";
 import { DocsCommentHead, DocsStepRowCard, isStepRow } from "./DocsStepCard";
 import { DocsSuggestedText, DocsSuggestionCard } from "./DocsSuggestion";
-import { useDocsStore } from "./docsStore";
 import { commentTime } from "./docsTime";
-
-/** The agent's to-do list as a checklist, right where it is writing. */
-function DocsChecklist() {
-  const plan = useDocsStore((state) => state.stage?.plan);
-  if (plan == null || plan.steps.length === 0) return null;
-  return (
-    <ul className="docs-checklist" aria-label="To-do list">
-      {plan.steps.map((step) => (
-        <li key={step.id} data-state={step.status}>
-          <DocsIcon name={step.status === "completed" ? "check_box" : "check_box_outline_blank"} />
-          <span dir="auto">{step.text}</span>
-        </li>
-      ))}
-    </ul>
-  );
-}
+import { DocsTodo } from "./DocsTodo";
 
 function DocsGrid({
   comments,
@@ -124,18 +107,20 @@ export function DocsRow({
       </div>
     );
   });
+  const todo = layout.cursor && main;
   const writesText =
     layout.page && row.kind === "message" && row.message.text.trim() !== "" && layout.cursor;
   return (
     <div data-docs-cursor={writesText ? "" : undefined}>
       <DocsGrid
         comments={
-          comments.length + approvals.length === 0 ? null : (
+          comments.length + approvals.length === 0 && !todo ? null : (
             <>
               {comments}
               {approvals.map((approval) => (
                 <DocsSuggestionCard key={approval.requestId} approval={approval} />
               ))}
+              {todo ? <DocsTodo /> : null}
             </>
           )
         }
@@ -144,7 +129,6 @@ export function DocsRow({
         {approvals.map((approval) => (
           <DocsSuggestedText key={approval.requestId} approval={approval} />
         ))}
-        {layout.cursor && main ? <DocsChecklist /> : null}
         {layout.cursor && !writesText && approvals.length === 0 ? (
           <p className="docs-writing">
             <span aria-hidden className="docs-cursor" />
